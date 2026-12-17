@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Why Is This Slow? — Live Spike Profiler</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #121722;
+      --panel-2: #171d2b;
+      --border: #252e42;
+      --text: #e6edf7;
+      --muted: #8b98b1;
+      --accent: #5eead4;
+      --cpu: #38bdf8;
+      --ram: #a78bfa;
+      --disk: #fbbf24;
+      --net: #34d399;
+      --warn: #f59e0b;
+      --danger: #f43f5e;
+      --fg-badge: #1e3a5f;
+      --bg-badge: #3b1d2e;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 20px 24px 40px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .pulse-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 0 0 rgba(94, 234, 212, 0.7);
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(94, 234, 212, 0.65); }
+      70% { box-shadow: 0 0 0 10px rgba(94, 234, 212, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(94, 234, 212, 0); }
+    }
+
+    h1 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      margin: 0;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.85rem;
+      margin-top: 2px;
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .active-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.82rem;
+      max-width: 380px;
+    }
+
+    .active-pill span.label {
+      color: var(--muted);
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .active-pill strong {
+      color: var(--accent);
+      font-family: var(--mono);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 7px 13px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      transition: border-color 0.15s, background 0.15s, transform 0.1s;
+    }
+    button:hover { border-color: #3f4f73; background: #1e2638; }
+    button:active { transform: translateY(1px); }
+    button.primary {
+      background: rgba(94, 234, 212, 0.14);
+      border-color: rgba(94, 234, 212, 0.45);
+      color: var(--accent);
+    }
+    button.primary:hover { background: rgba(94, 234, 212, 0.22); }
+    button.danger {
+      color: #fda4af;
+      border-color: rgba(244, 63, 94, 0.35);
+    }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+
+    @media (max-width: 1000px) {
+      .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 560px) {
+      .metrics-grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 15px 16px;
+    }
+
+    .metric-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 8px;
+    }
+
+    .metric-label {
+      color: var(--muted);
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .metric-val {
+      font-family: var(--mono);
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .metric-sub {
+      color: var(--muted);
+      font-size: 0.76rem;
+      font-family: var(--mono);
+      margin-top: 4px;
+    }
+
+    .spark {
+      width: 100%;
+      height: 48px;
+      display: block;
+      margin-top: 6px;
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1.45fr 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+
+    @media (max-width: 980px) {
+      .main-grid { grid-template-columns: 1fr; }
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .section-head h2 {
+      font-size: 0.98rem;
+      font-weight: 700;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .count-pill {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      padding: 2px 8px;
+      border-radius: 999px;
+      color: var(--muted);
+    }
+
+    .tabs {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+    }
+
+    .tab {
+      border: none;
+      background: transparent;
+      padding: 4px 10px;
+      font-size: 0.76rem;
+      color: var(--muted);
+      border-radius: 6px;
+    }
+
+    .tab.active {
+      background: var(--panel-2);
+      color: var(--text);
+    }
+
+    .spike-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 540px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .spike-item {
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      border-radius: 10px;
+      padding: 11px 13px;
+      cursor: pointer;
+      transition: border-color 0.15s;
+    }
+    .spike-item:hover { border-color: #46587e; }
+    .spike-item.selected { border-color: var(--accent); }
+
+    .spike-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 5px;
+    }
+
+    .spike-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .badge {
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-family: var(--mono);
+    }
+    .sev-critical { background: rgba(244, 63, 94, 0.2); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.4); }
+    .sev-spike { background: rgba(245, 158, 11, 0.2); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.4); }
+    .sev-elevated { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35); }
+    .scope-background { background: var(--bg-badge); color: #fda4af; }
+    .scope-foreground { background: var(--fg-badge); color: #93c5fd; }
+
+    .spike-time {
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+
+    .spike-summary {
+      font-size: 0.87rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .spike-meta {
+      margin-top: 4px;
+      font-size: 0.77rem;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+
+    .spike-detail {
+      margin-top: 10px;
+      padding-top: 9px;
+      border-top: 1px dashed var(--border);
+      display: none;
+    }
+    .spike-item.selected .spike-detail { display: block; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.81rem;
+    }
+
+    th {
+      text-align: left;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 7px 8px;
+      border-bottom: 1px solid rgba(37, 46, 66, 0.55);
+      font-family: var(--mono);
+      font-size: 0.79rem;
+    }
+
+    td.name-col {
+      font-family: var(--sans);
+      font-weight: 600;
+      max-width: 170px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .stack {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .empty {
+      text-align: center;
+      color: var(--muted);
+      padding: 32px 14px;
+      font-size: 0.86rem;
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+    }
+
+    .settings-drawer {
+      display: none;
+      margin-bottom: 18px;
+    }
+    .settings-drawer.open { display: block; }
+
+    .settings-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+
+    .field input {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 7px;
+      padding: 6px 9px;
+      font-family: var(--mono);
+      font-size: 0.84rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="pulse-dot" aria-hidden="true"></div>
+        <div>
+          <h1>Why Is This Slow?</h1>
+          <div class="subtitle">Real-time local spike profiler &amp; culprit correlator</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div class="active-pill" title="Current foreground app">
+          <span class="label">Focus</span>
+          <strong id="fg-app">Detecting...</strong>
+        </div>
+        <button class="primary" id="simulate-btn">Simulate 1.8s Spike</button>
+        <a href="/api/export/markdown" download style="text-decoration:none;"><button type="button">Export MD</button></a>
+        <a href="/api/export/csv" download style="text-decoration:none;"><button type="button">Export CSV</button></a>
+        <button id="toggle-settings-btn">Thresholds</button>
+        <button class="danger" id="clear-btn">Clear Spikes</button>
+      </div>
+    </header>
+
+    <section class="card settings-drawer" id="settings-drawer" aria-label="Threshold Settings">
+      <div class="section-head">
+        <h2>Spike Detection Thresholds</h2>
+        <button class="primary" id="save-settings-btn">Save Thresholds</button>
+      </div>
+      <div class="settings-grid">
+        <div class="field">
+          <label for="th-cpu">CPU % Threshold</label>
+          <input id="th-cpu" type="number" min="10" max="100" step="1" />
+        </div>
+        <div class="field">
+          <label for="th-delta">CPU Jump (+% above baseline)</label>
+          <input id="th-delta" type="number" min="5" max="90" step="1" />
+        </div>
+        <div class="field">
+          <label for="th-ram">RAM % Threshold</label>
+          <input id="th-ram" type="number" min="20" max="100" step="1" />
+        </div>
+        <div class="field">
+          <label for="th-disk">Disk I/O (MB/s)</label>
+          <input id="th-disk" type="number" min="1" max="5000" step="1" />
+        </div>
+        <div class="field">
+          <label for="th-net">Network (MB/s)</label>
+          <input id="th-net" type="number" min="1" max="5000" step="1" />
+        </div>
+        <div class="field">
+          <label for="th-cooldown">Cooldown (sec)</label>
+          <input id="th-cooldown" type="number" min="1" max="60" step="1" />
+        </div>
+        <div class="field">
+          <label for="th-max-core">Single-Core % Threshold</label>
+          <input id="th-max-core" type="number" min="50" max="100" step="1" />
+        </div>
+        <div class="field">
+          <label for="th-swap">Swap % Threshold</label>
+          <input id="th-swap" type="number" min="20" max="100" step="1" />
+        </div>
+      </div>
+    </section>
+
+    <section class="metrics-grid" aria-label="Live System Metrics">
+      <div class="card">
+        <div class="metric-head">
+          <span class="metric-label">CPU Load</span>
+          <span class="metric-val" style="color: var(--cpu)" id="val-cpu">--%</span>
+        </div>
+        <div class="metric-sub" id="sub-cpu">Waiting for telemetry...</div>
+        <svg class="spark" id="spark-cpu" viewBox="0 0 240 48" preserveAspectRatio="none"></svg>
+      </div>
+
+      <div class="card">
+        <div class="metric-head">
+          <span class="metric-label">Memory</span>
+          <span class="metric-val" style="color: var(--ram)" id="val-ram">--%</span>
+        </div>
+        <div class="metric-sub" id="sub-ram">-- / -- GB</div>
+        <svg class="spark" id="spark-ram" viewBox="0 0 240 48" preserveAspectRatio="none"></svg>
+      </div>
+
+      <div class="card">
+        <div class="metric-head">
+          <span class="metric-label">Disk I/O</span>
+          <span class="metric-val" style="color: var(--disk)" id="val-disk">-- MB/s</span>
+        </div>
+        <div class="metric-sub" id="sub-disk">R: -- | W: --</div>
+        <svg class="spark" id="spark-disk" viewBox="0 0 240 48" preserveAspectRatio="none"></svg>
+      </div>
+
+      <div class="card">
+        <div class="metric-head">
+          <span class="metric-label">Network</span>
+          <span class="metric-val" style="color: var(--net)" id="val-net">-- MB/s</span>
+        </div>
+        <div class="metric-sub" id="sub-net">Up: -- | Down: --</div>
+        <svg class="spark" id="spark-net" viewBox="0 0 240 48" preserveAspectRatio="none"></svg>
+      </div>
+    </section>
+
+    <div class="main-grid">
+      <section class="card">
+        <div class="section-head">
+          <h2>
+            Spike Timeline
+            <span class="count-pill" id="spike-count">0 spikes</span>
+          </h2>
+          <div class="tabs" role="tablist">
+            <button class="tab active" data-scope="all">All</button>
+            <button class="tab" data-scope="background">Background</button>
+            <button class="tab" data-scope="foreground">Foreground</button>
+          </div>
+        </div>
+        <div class="spike-list" id="spike-list">
+          <div class="empty">No spikes recorded yet. Keep working—or click <strong>Simulate 1.8s Spike</strong> to test detection.</div>
+        </div>
+      </section>
+
+      <div class="stack">
+        <section class="card">
+          <div class="section-head">
+            <h2>Culprit Leaderboard</h2>
+            <span class="count-pill" id="bg-ratio">0% background</span>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Process</th>
+                <th>Spikes</th>
+                <th>Peak CPU</th>
+                <th>Peak IO</th>
+              </tr>
+            </thead>
+            <tbody id="leaderboard-body">
+              <tr><td colspan="4" style="color: var(--muted); text-align: center;">No repeat offenders yet</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="card">
+          <div class="section-head">
+            <h2>Live Top Processes</h2>
+            <div class="tabs" role="tablist">
+              <button class="tab proc-tab active" data-proc-view="groups">Families</button>
+              <button class="tab proc-tab" data-proc-view="pids">PIDs</button>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Process</th>
+                <th>CPU %</th>
+                <th>RAM MB</th>
+                <th>IO MB/s</th>
+              </tr>
+            </thead>
+            <tbody id="procs-body"></tbody>
+          </table>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentScope = "all";
+    let currentProcView = "groups";
+    let selectedSpikeId = null;
+
+    function esc(str) {
+      return String(str ?? "").replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
+    function renderSparkline(svgId, values, color, fixedMax = null) {
+      const svg = document.getElementById(svgId);
+      if (!values.length) return;
+      const w = 240, h = 48, pad = 3;
+      const maxVal = fixedMax !== null ? fixedMax : Math.max(1, ...values) * 1.15;
+      const step = values.length > 1 ? w / (values.length - 1) : w;
+
+      const points = values.map((v, i) => {
+        const x = (i * step).toFixed(1);
+        const norm = Math.min(Math.max(v / maxVal, 0), 1);
+        const y = (h - pad - norm * (h - pad * 2)).toFixed(1);
+        return `${x},${y}`;
+      });
+
+      const poly = points.join(" ");
+      const area = `0,${h} ${poly} ${w},${h}`;
+      svg.innerHTML = `
+        <polygon points="${area}" fill="${color}" fill-opacity="0.14"></polygon>
+        <polyline points="${poly}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></polyline>
+      `;
+    }
+
+    function formatTime(iso) {
+      try {
+        return new Date(iso).toLocaleTimeString([], { hour12: false });
+      } catch {
+        return iso;
+      }
+    }
+
+    async function refreshLive() {
+      const res = await fetch("/api/live?window=90");
+      const data = await res.json();
+      const cur = data.current;
+      const hist = data.history || [];
+
+      document.getElementById("fg-app").textContent = cur.active_window
+        ? `${cur.active_process} — ${cur.active_window}`
+        : cur.active_process;
+
+      document.getElementById("val-cpu").textContent = `${cur.cpu_pct.toFixed(1)}%`;
+      const peakCore = cur.max_core_pct !== undefined ? `Peak core: ${cur.max_core_pct.toFixed(0)}%` : "";
+      const freqStr = cur.cpu_freq_mhz ? ` · ${Math.round(cur.cpu_freq_mhz)} MHz` : "";
+      document.getElementById("sub-cpu").textContent = `${peakCore}${freqStr} · Thresh ${data.thresholds.cpu_pct}%`;
+
+      document.getElementById("val-ram").textContent = `${cur.ram_pct.toFixed(1)}%`;
+      const swapStr = cur.swap_pct !== undefined ? ` · Swap ${cur.swap_pct.toFixed(0)}%` : "";
+      const battStr = cur.battery_pct !== null && cur.battery_pct !== undefined
+        ? ` · ${cur.battery_pct.toFixed(0)}%${cur.on_battery ? " batt" : " AC"}`
+        : "";
+      document.getElementById("sub-ram").textContent = `${cur.ram_used_gb} / ${cur.ram_total_gb} GB${swapStr}${battStr}`;
+
+      const diskTot = (cur.disk_read_mbps + cur.disk_write_mbps).toFixed(2);
+      document.getElementById("val-disk").textContent = `${diskTot} MB/s`;
+      document.getElementById("sub-disk").textContent = `R: ${cur.disk_read_mbps.toFixed(2)} | W: ${cur.disk_write_mbps.toFixed(2)}`;
+
+      const netTot = (cur.net_sent_mbps + cur.net_recv_mbps).toFixed(2);
+      document.getElementById("val-net").textContent = `${netTot} MB/s`;
+      document.getElementById("sub-net").textContent = `Up: ${cur.net_sent_mbps.toFixed(2)} | Down: ${cur.net_recv_mbps.toFixed(2)}`;
+
+      renderSparkline("spark-cpu", hist.map(s => s.cpu_pct), "#38bdf8", 100);
+      renderSparkline("spark-ram", hist.map(s => s.ram_pct), "#a78bfa", 100);
+      renderSparkline("spark-disk", hist.map(s => s.disk_read_mbps + s.disk_write_mbps), "#fbbf24");
+      renderSparkline("spark-net", hist.map(s => s.net_sent_mbps + s.net_recv_mbps), "#34d399");
+
+      const procsBody = document.getElementById("procs-body");
+      if (currentProcView === "groups" && (cur.process_groups || []).length) {
+        procsBody.innerHTML = cur.process_groups.slice(0, 6).map(g => {
+          const suffix = g.process_count > 1 ? ` ×${g.process_count}` : "";
+          return `
+            <tr>
+              <td class="name-col" title="${esc(g.name)} (${g.process_count} proc, top PID ${g.top_pid})">${esc(g.name)}${suffix}</td>
+              <td>${g.total_cpu_pct.toFixed(1)}%</td>
+              <td>${g.total_mem_mb.toFixed(0)}</td>
+              <td>${g.total_io_mbps.toFixed(2)}</td>
+            </tr>
+          `;
+        }).join("");
+      } else {
+        procsBody.innerHTML = (cur.top_processes || []).slice(0, 6).map(p => `
+          <tr>
+            <td class="name-col" title="${esc(p.name)} (PID ${p.pid})">${esc(p.name)}</td>
+            <td>${p.cpu_pct.toFixed(1)}%</td>
+            <td>${p.mem_mb.toFixed(0)}</td>
+            <td>${p.io_mbps.toFixed(2)}</td>
+          </tr>
+        `).join("");
+      }
+
+      const stats = data.stats || {};
+      const total = stats.total_spikes || 0;
+      const bgPct = total ? Math.round((stats.background_spikes / total) * 100) : 0;
+      document.getElementById("spike-count").textContent = `${total} spike${total === 1 ? "" : "s"}`;
+      document.getElementById("bg-ratio").textContent = `${bgPct}% background`;
+    }
+
+    async function refreshSpikesAndLeaderboard() {
+      const [spikesRes, lbRes] = await Promise.all([
+        fetch(`/api/spikes?limit=40&scope=${currentScope}`),
+        fetch("/api/leaderboard?limit=8"),
+      ]);
+      const spikesData = await spikesRes.json();
+      const lbData = await lbRes.json();
+
+      const list = document.getElementById("spike-list");
+      const spikes = spikesData.spikes || [];
+      if (!spikes.length) {
+        list.innerHTML = `<div class="empty">No spikes recorded in this view yet. Keep working—or click <strong>Simulate 1.8s Spike</strong> to test detection.</div>`;
+      } else {
+        list.innerHTML = spikes.map(s => {
+          const isSel = selectedSpikeId === s.id;
+          const topRows = (s.top_processes || []).slice(0, 5).map(p => `
+            <tr>
+              <td class="name-col">${esc(p.name)}</td>
+              <td>${p.cpu_pct.toFixed(1)}%</td>
+              <td>${p.mem_mb.toFixed(0)} MB</td>
+              <td>${p.io_mbps.toFixed(2)} MB/s</td>
+            </tr>
+          `).join("");
+          return `
+            <div class="spike-item ${isSel ? "selected" : ""}" data-id="${s.id}">
+              <div class="spike-top">
+                <div class="spike-badges">
+                  <span class="badge sev-${esc(s.severity)}">${esc(s.severity)}</span>
+                  <span class="badge scope-${esc(s.culprit_scope)}">${esc(s.culprit_scope)}</span>
+                  ${s.reasons.map(r => `<span class="count-pill">${esc(r)}</span>`).join("")}
+                </div>
+                <span class="spike-time">${formatTime(s.iso_time)}</span>
+              </div>
+              <div class="spike-summary">${esc(s.culprit_name)}${(s.culprit_process_count || 1) > 1 ? ` ×${s.culprit_process_count}` : ""} (${s.culprit_cpu_pct.toFixed(1)}% CPU, ${s.culprit_io_mbps.toFixed(2)} MB/s IO)</div>
+              ${s.diagnosis ? `<div class="spike-meta">${esc(s.diagnosis)}</div>` : ""}
+              <div class="spike-meta">Active window: ${esc(s.active_window || s.active_process)}</div>
+              <div class="spike-detail">
+                <table>
+                  <thead><tr><th>Top Process Snapshot</th><th>CPU</th><th>RAM</th><th>Disk IO</th></tr></thead>
+                  <tbody>${topRows}</tbody>
+                </table>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        list.querySelectorAll(".spike-item").forEach(el => {
+          el.addEventListener("click", () => {
+            const id = Number(el.dataset.id);
+            selectedSpikeId = selectedSpikeId === id ? null : id;
+            refreshSpikesAndLeaderboard();
+          });
+        });
+      }
+
+      const lbBody = document.getElementById("leaderboard-body");
+      const culprits = lbData.culprits || [];
+      if (!culprits.length) {
+        lbBody.innerHTML = `<tr><td colspan="4" style="color: var(--muted); text-align: center;">No repeat offenders yet</td></tr>`;
+      } else {
+        lbBody.innerHTML = culprits.map(c => `
+          <tr>
+            <td class="name-col" title="${esc(c.culprit_name)}">${esc(c.culprit_name)}</td>
+            <td>${c.spike_count}</td>
+            <td>${c.peak_proc_cpu.toFixed(1)}%</td>
+            <td>${c.peak_proc_io.toFixed(2)}</td>
+          </tr>
+        `).join("");
+      }
+    }
+
+    async function loadSettings() {
+      const res = await fetch("/api/settings");
+      const { thresholds } = await res.json();
+      document.getElementById("th-cpu").value = thresholds.cpu_pct;
+      document.getElementById("th-delta").value = thresholds.cpu_delta_pct;
+      document.getElementById("th-ram").value = thresholds.ram_pct;
+      document.getElementById("th-disk").value = thresholds.disk_mbps;
+      document.getElementById("th-net").value = thresholds.net_mbps;
+      document.getElementById("th-cooldown").value = thresholds.cooldown_seconds;
+      document.getElementById("th-max-core").value = thresholds.max_core_pct;
+      document.getElementById("th-swap").value = thresholds.swap_pct;
+    }
+
+    document.querySelectorAll(".tab:not(.proc-tab)").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab:not(.proc-tab)").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentScope = btn.dataset.scope;
+        refreshSpikesAndLeaderboard();
+      });
+    });
+
+    document.querySelectorAll(".proc-tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".proc-tab").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentProcView = btn.dataset.procView;
+        refreshLive();
+      });
+    });
+
+    document.getElementById("toggle-settings-btn").addEventListener("click", async () => {
+      const drawer = document.getElementById("settings-drawer");
+      drawer.classList.toggle("open");
+      if (drawer.classList.contains("open")) {
+        await loadSettings();
+      }
+    });
+
+    document.getElementById("save-settings-btn").addEventListener("click", async () => {
+      await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cpu_pct: Number(document.getElementById("th-cpu").value),
+          cpu_delta_pct: Number(document.getElementById("th-delta").value),
+          ram_pct: Number(document.getElementById("th-ram").value),
+          disk_mbps: Number(document.getElementById("th-disk").value),
+          net_mbps: Number(document.getElementById("th-net").value),
+          cooldown_seconds: Number(document.getElementById("th-cooldown").value),
+          max_core_pct: Number(document.getElementById("th-max-core").value),
+          swap_pct: Number(document.getElementById("th-swap").value),
+        }),
+      });
+      document.getElementById("settings-drawer").classList.remove("open");
+      refreshLive();
+    });
+
+    document.getElementById("simulate-btn").addEventListener("click", async () => {
+      const btn = document.getElementById("simulate-btn");
+      btn.disabled = true;
+      btn.textContent = "Spiking CPU (1.8s)...";
+      await fetch("/api/simulate-spike", { method: "POST" });
+      setTimeout(() => {
+        btn.disabled = false;
+        btn.textContent = "Simulate 1.8s Spike";
+        refreshLive();
+        refreshSpikesAndLeaderboard();
+      }, 2400);
+    });
+
+    document.getElementById("clear-btn").addEventListener("click", async () => {
+      await fetch("/api/spikes/clear", { method: "POST" });
+      selectedSpikeId = null;
+      refreshLive();
+      refreshSpikesAndLeaderboard();
+    });
+
+    async function tick() {
+      try {
+        await refreshLive();
+        await refreshSpikesAndLeaderboard();
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    tick();
+    setInterval(tick, 1000);
+  </script>
+</body>
+</html>
