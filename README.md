@@ -4,7 +4,7 @@
 
 A real-time local machine spike profiler built with **FastAPI**, **`psutil`**, and **SQLite** that correlates CPU, single-core saturation, RAM/swap pressure, disk I/O, and network surges with the active foreground app and background process families. Designed to pinpoint transient slowdowns as they happen—without uploading telemetry off your machine.
 
-![Why Is This Slow?: default SpikeDetector thresholds and zero-egress architecture](assets/why-is-this-slow-overview.svg)
+![Why Is This Slow?: default SpikeDetector thresholds and zero-egress architecture](assets/why-is-this-slow-overview.jpg)
 
 ## Architecture
 
