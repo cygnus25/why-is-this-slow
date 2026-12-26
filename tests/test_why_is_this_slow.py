@@ -306,6 +306,11 @@ def test_redaction_exports_and_prometheus_metrics(tmp_path, monkeypatch) -> None
     assert snap.active_window == "[redacted]"
 
     app = create_app(db_path=tmp_path / "exp.db", enable_sampler=False)
+    monkeypatch.setattr(
+        app.state.runtime.collector,
+        "collect",
+        lambda: _make_snapshot(ts=501.0, cpu_pct=12.0, ram_pct=30.0, disk_read_mbps=0.5, disk_write_mbps=0.5),
+    )
     spike = SpikeDetector(SpikeThresholds(cpu_pct=60.0)).evaluate(
         _make_snapshot(ts=500.0, cpu_pct=88.0, active_window="private-payroll-sheet.xlsx")
     )
